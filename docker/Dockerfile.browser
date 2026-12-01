@@ -1,0 +1,50 @@
+# 可选镜像：内建 Playwright + Chromium（镜像约 1.8 GB）
+#
+# 只在「必须在容器内完成小米账号登录」时使用：
+#     docker build -f Dockerfile.browser -t xiaomi-bridge:browser .
+#
+# 什么时候需要它：想让它自己登录（无人值守），不用每次手动跑 export_cookies.py。
+# 在 .env 里填 XIAOMI_USERNAME / XIAOMI_PASSWORD 即可；后台巡检发现 token 失效会自己重登。
+# 容器内登录遇到人机验证仍然过不了（无桌面可交互），那时才需要回到 cookie 注入路径。
+
+# 国内拉不到 mcr.microsoft.com，用 daocloud 镜像；compose 的 build.args.BASE 可覆盖
+ARG BASE=mcr.microsoft.com/playwright/python:v1.49.0-jammy
+FROM ${BASE}
+
+ENV PYTHONUNBUFFERED=1 \
+    TZ=Asia/Shanghai \
+    DATA_DIR=/app/data \
+    PORT=8080 \
+    HEADLESS=1
+
+WORKDIR /app
+
+COPY requirements-slim.txt /app/requirements-slim.txt
+# 注意：不能装 requirements.txt —— 那里面的 playwright 没有版本锁，
+# pip 会装最新版，跟镜像自带的 chromium（1.49 对应 headless_shell-1255）对不上，
+# 启动就报 "Executable doesn't exist at /ms-playwright/chromium_headless_shell-..."。
+# 所以只装业务依赖，playwright 用镜像自带的。
+RUN pip install --no-cache-dir -r /app/requirements-slim.txt
+# 这个基础镜像只带了 /ms-playwright/chromium_headless_shell-1148，却**没有** python 侧的
+# playwright 包（daocloud 缓存的那层被裁过）。所以要自己补，且版本必须与 1148 对齐：
+# playwright 1.49.0 ↔ chromium build 1148。装别的版本会报
+# "Executable doesn't exist at /ms-playwright/chromium_headless_shell-XXXX/..."。
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple "playwright==1.49.0"
+
+COPY xiaomi_api_server.py /app/xiaomi_api_server.py
+
+# headless 浏览器会被小米风控当场弹验证码，所以要能跑「有界面」的浏览器。
+# 容器里没有显示器，用 Xvfb 造一个虚拟屏幕，配合 HEADLESS=0。
+RUN apt-get update  && apt-get install -y --no-install-recommends xvfb xauth  && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /app/data
+VOLUME ["/app/data"]
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=6s --start-period=90s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4).status==200 else 1)"
+
+# HEADLESS=0 时用 Xvfb 造虚拟屏幕。不用 xvfb-run：它在这个镜像里起得来 Xvfb
+# 但迟迟不 exec 真正的进程（ps 里只有 Xvfb，没有 python，日志也是空的）。
+# 自己拉起 Xvfb 再 exec，行为可控。
+CMD ["sh", "-c", "if [ \"$HEADLESS\" = \"0\" ]; then Xvfb :99 -screen 0 1400x900x24 -nolisten tcp & sleep 1; export DISPLAY=:99; fi; exec python /app/xiaomi_api_server.py"]

@@ -1,0 +1,7 @@
+{
+  "name": "Xiaomi Cloud",
+  "content_in_root": false,
+  "domain": "xiaomi_cloud",
+  "country": "CN",
+  "render_readme": true
+}

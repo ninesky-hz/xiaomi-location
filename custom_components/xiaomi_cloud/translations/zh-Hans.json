@@ -1,0 +1,98 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "小米云服务配置",
+        "description": "请配置小米云服务连接信息\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "service_base_url": "Playwright服务地址",
+          "username": "小米账号",
+          "password": "小米密码",
+          "amap_api_key": "高德API密钥",
+          "enable_gaode_more_info": "在设备详情页显示高德地图（需安装 gaode_maps）"
+        }
+      },
+      "init": {
+        "title": "小米云服务选项",
+        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "username": "小米账号",
+          "password": "小米密码",
+          "interval": "位置更新间隔(分钟)",
+          "low_battery_threshold": "低电量阈值(%)",
+          "enable_low_battery_update": "启用低电量快速更新",
+          "low_battery_interval": "低电量更新间隔(分钟)",
+          "use_page_location": "启用主动定位（触发小米云实时定位）",
+          "amap_api_key": "高德API密钥",
+          "enable_gaode_more_info": "在设备详情页显示高德地图（需安装 gaode_maps）"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接到Playwright服务，请检查服务地址和网络连接",
+      "invalid_auth": "认证失败，请检查用户名和密码",
+      "base_url_required": "Playwright服务地址不能为空",
+      "invalid_url": "Playwright服务地址格式不正确，必须以 http:// 或 https:// 开头",
+      "username_required": "小米账号不能为空",
+      "password_required": "小米密码不能为空",
+      "unknown": "未知错误"
+    },
+    "abort": {
+      "already_configured": "此小米云服务已配置"
+    },
+    "progress": {
+      "connecting": "正在验证配置并连接服务..."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "小米云服务选项",
+        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "username": "小米账号",
+          "password": "小米密码",
+          "interval": "位置更新间隔(分钟)",
+          "low_battery_threshold": "低电量阈值(%)",
+          "enable_low_battery_update": "启用低电量快速更新",
+          "low_battery_interval": "低电量更新间隔(分钟)",
+          "use_page_location": "启用主动定位（触发小米云实时定位）",
+          "amap_api_key": "高德API密钥",
+          "enable_gaode_more_info": "在设备详情页显示高德地图（需安装 gaode_maps）"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "xiaomi_logged_in": {
+        "name": "小米登录状态"
+      }
+    },
+    "sensor": {
+      "xiaomi_devices_count": {
+        "name": "小米设备数量"
+      },
+      "xiaomi_session_expires_in": {
+        "name": "小米会话剩余时间"
+      },
+      "xiaomi_device_battery": {
+        "name": "小米设备电量"
+      }
+    },
+    "button": {
+      "xiaomi_force_login": {
+        "name": "小米强制登录"
+      },
+      "xiaomi_sync_now": {
+        "name": "小米立即同步"
+      }
+    }
+  },
+  "services": {
+    "force_sync": {
+      "name": "强制同步",
+      "description": "立即触发一次设备位置同步，忽略轮询间隔"
+    }
+  }
+}

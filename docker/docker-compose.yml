@@ -1,0 +1,101 @@
+# 小米云定位桥接 —— NAS 部署
+#
+#   cd docker && docker compose up -d --build
+#
+# 同目录若有 .env，下面的 ${VAR:-默认值} 会优先取 .env 里的值。
+#
+# 默认用 Dockerfile（python:3.11-slim，180MB，纯 httpx，登录靠注入 cookie）。
+# 想让它自己登录（无人值守），把 dockerfile 换成 Dockerfile.browser 并在 .env 里
+# 填 XIAOMI_USERNAME / XIAOMI_PASSWORD。镜像会涨到 1.8GB。
+
+services:
+  xiaomi-bridge:
+    build:
+      context: .
+      dockerfile: ${DOCKERFILE:-Dockerfile}
+      args:
+        BASE: "${BASE_IMAGE:-mcr.microsoft.com/playwright/python:v1.49.0-jammy}"
+    image: xiaomi-location-bridge:latest
+    container_name: xiaomi-bridge
+    restart: unless-stopped
+
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+
+    environment:
+      PORT: "8080"
+      DATA_DIR: /app/data
+      HEADLESS: "${HEADLESS:-1}"
+      TZ: Asia/Shanghai
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      # 0 = 不按时间软过期，交给 401 + 自愈重登判断
+      SESSION_TTL: "${SESSION_TTL:-0}"
+      LOGIN_TIMEOUT: "${LOGIN_TIMEOUT:-180}"
+      # 自愈巡检间隔（秒）。0 = 关掉后台巡检
+      HEAL_INTERVAL: "${HEAL_INTERVAL:-1800}"
+      # 有这两项，容器就能自己重登，不需要人管
+      XIAOMI_USERNAME: "${XIAOMI_USERNAME:-}"
+      XIAOMI_PASSWORD: "${XIAOMI_PASSWORD:-}"
+      API_KEY: "${API_KEY:-}"
+      # 掉线推送：填 ntfy 的 topic 完整地址即可。留空 = 不推送。
+      # 例：http://192.168.1.100:2586/xiaomi-alert-xxxxxxxx
+      NOTIFY_URL: "${NOTIFY_URL:-}"
+      # 同类告警去抖（秒），默认 30 分钟
+      NOTIFY_MIN_GAP: "${NOTIFY_MIN_GAP:-1800}"
+      # 推送到 HA App。HA_URL 用宿主机 IP（bridge 网络里 127.0.0.1 不是 NAS）
+      HA_URL: "${HA_URL:-http://192.168.1.100:8123}"
+      HA_TOKEN: "${HA_TOKEN:-}"
+      # notify 后面那段，如 mobile_app_xiaomi_15；留空则只推 ntfy
+      HA_NOTIFY_SERVICE: "${HA_NOTIFY_SERVICE:-}"
+
+    volumes:
+      # state.json 落这里。cookie 就在里面，别放到共享目录。
+      - ./data:/app/data
+
+    # 只有 Dockerfile.browser 才需要；slim 镜像留着也无害
+    shm_size: "1gb"
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request,sys;
+          sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4).status==200 else 1)"
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 20s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---- 掉线推送（可选，但默认一起起）-------------------------------------
+  # 手机装 ntfy App（Android: 应用商店/F-Droid，iOS: App Store），
+  # 服务器地址填 http://192.168.1.100:2586，订阅下面 .env 里的 NTFY_TOPIC。
+  # topic 名字本身就是密码（谁订阅谁就能收到），所以用随机串。
+  # 不想要就在 .env 里把 NOTIFY_URL 留空，这个容器留着也不影响。
+  ntfy:
+    image: ${NTFY_IMAGE:-m.daocloud.io/docker.io/binwiederhier/ntfy:v2.11.0}
+    container_name: xiaomi-ntfy
+    restart: unless-stopped
+    command: serve
+    ports:
+      - "${NTFY_PORT:-2586}:80"
+    environment:
+      TZ: Asia/Shanghai
+      NTFY_BASE_URL: "${NTFY_BASE_URL:-http://192.168.1.100:2586}"
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: 24h
+      NTFY_ATTACHMENT_CACHE_DIR: /var/cache/ntfy/attachments
+      NTFY_BEHIND_PROXY: "false"
+      # 不要开 NTFY_AUTH_*：开了就得先建用户库，本地自用没必要
+    volumes:
+      - ./ntfy-cache:/var/cache/ntfy
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

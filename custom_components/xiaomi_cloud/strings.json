@@ -1,0 +1,98 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Xiaomi Cloud Service Configuration",
+        "description": "Please configure the Xiaomi Cloud service connection.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "service_base_url": "Playwright Service URL",
+          "username": "Xiaomi Account",
+          "password": "Xiaomi Password",
+          "amap_api_key": "Amap API Key",
+          "enable_gaode_more_info": "Show Amap in device details page (requires gaode_maps)"
+        }
+      },
+      "init": {
+        "title": "Xiaomi Cloud Service Options",
+        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "username": "Xiaomi Account",
+          "password": "Xiaomi Password",
+          "interval": "Location update interval (minutes)",
+          "low_battery_threshold": "Low battery threshold (%)",
+          "enable_low_battery_update": "Enable low battery fast update",
+          "low_battery_interval": "Low battery update interval (minutes)",
+          "use_page_location": "Enable active positioning (trigger Xiaomi Cloud real-time location)",
+          "amap_api_key": "Amap API Key",
+          "enable_gaode_more_info": "Show Amap in device details page (requires gaode_maps)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to Playwright service. Please check the service URL and network connection.",
+      "invalid_auth": "Authentication failed. Please check your username and password.",
+      "base_url_required": "Playwright service URL cannot be empty.",
+      "invalid_url": "Invalid Playwright service URL format. Must start with http:// or https://.",
+      "username_required": "Xiaomi account cannot be empty.",
+      "password_required": "Xiaomi password cannot be empty.",
+      "unknown": "Unknown error"
+    },
+    "abort": {
+      "already_configured": "This Xiaomi Cloud service is already configured."
+    },
+    "progress": {
+      "connecting": "Verifying configuration and connecting to service..."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Xiaomi Cloud Service Options",
+        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "data": {
+          "username": "Xiaomi Account",
+          "password": "Xiaomi Password",
+          "interval": "Location update interval (minutes)",
+          "low_battery_threshold": "Low battery threshold (%)",
+          "enable_low_battery_update": "Enable low battery fast update",
+          "low_battery_interval": "Low battery update interval (minutes)",
+          "use_page_location": "Enable active positioning (trigger Xiaomi Cloud real-time location)",
+          "amap_api_key": "Amap API Key",
+          "enable_gaode_more_info": "Show Amap in device details page (requires gaode_maps)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "xiaomi_logged_in": {
+        "name": "Xiaomi Login Status"
+      }
+    },
+    "sensor": {
+      "xiaomi_devices_count": {
+        "name": "Xiaomi Device Count"
+      },
+      "xiaomi_session_expires_in": {
+        "name": "Xiaomi Session Remaining Time"
+      },
+      "xiaomi_device_battery": {
+        "name": "Xiaomi Device Battery"
+      }
+    },
+    "button": {
+      "xiaomi_force_login": {
+        "name": "Xiaomi Force Login"
+      },
+      "xiaomi_sync_now": {
+        "name": "Xiaomi Sync Now"
+      }
+    }
+  },
+  "services": {
+    "force_sync": {
+      "name": "Force Sync",
+      "description": "Immediately trigger a device location sync, ignoring the polling interval."
+    }
+  }
+}
