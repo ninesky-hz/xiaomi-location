@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小米云桥接 · 管理面板</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --text:#1c1e21; --muted:#878c96;
+    --line:#e5e7eb; --accent:#2f7d6d; --ok:#3dbd7d; --warn:#e0a13c; --bad:#d9534f;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#15171b; --card:#1f2228; --text:#e7e9ec; --muted:#878c96;
+           --line:#2b2f37; --accent:#63b8a6; --ok:#4cc98a; --warn:#e0a13c; --bad:#e0695f; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding-bottom:40px}
+  header{position:sticky;top:0;z-index:9;background:var(--card);border-bottom:1px solid var(--line);
+    padding:12px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:600;flex:1}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;transition:.3s}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(61,189,125,.16)}
+  .dot.bad{background:var(--bad);box-shadow:0 0 0 3px rgba(217,83,79,.16)}
+  .dot.wait{background:var(--warn)}
+  #state{font-size:13px;color:var(--muted)}
+  .wrap{max-width:860px;margin:0 auto;padding:18px}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+  .stat{background:var(--card);border-radius:11px;padding:12px 14px}
+  .stat label{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+  .stat b{font-size:17px;font-weight:600;word-break:break-all}
+
+  .actions{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px}
+  button{border:1px solid var(--line);background:var(--card);color:var(--text);
+    border-radius:9px;padding:8px 15px;font-size:14px;cursor:pointer;font-family:inherit;
+    transition:.15s}
+  button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+  button:active:not(:disabled){transform:scale(.98)}
+  button:disabled{opacity:.45;cursor:default}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover:not(:disabled){filter:brightness(1.08);color:#fff}
+  button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+
+  .dev{background:var(--card);border-radius:13px;padding:15px 17px;margin-bottom:11px;
+    border-left:3px solid var(--line)}
+  .dev.online{border-left-color:var(--ok)}
+  .dev.offline{border-left-color:var(--muted)}
+  .dev h3{margin:0 0 3px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{font-size:11px;font-weight:500;padding:1px 8px;border-radius:20px;background:var(--bg);color:var(--muted)}
+  .pill.on{background:rgba(61,189,125,.14);color:var(--ok)}
+  .pill.low{background:rgba(217,83,79,.13);color:var(--bad)}
+  .dev .addr{font-size:13.5px;color:var(--text);margin:6px 0 2px}
+  .dev .meta{font-size:12px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap;margin-top:7px}
+  .dev .ops{display:flex;gap:8px;margin-top:11px;flex-wrap:wrap}
+  .dev .ops button{padding:5px 12px;font-size:13px;border-radius:7px}
+  .copy{cursor:pointer;border-bottom:1px dashed var(--line)}
+  .copy:hover{color:var(--accent);border-color:var(--accent)}
+
+  .banner{border-radius:10px;padding:11px 14px;font-size:13.5px;margin-bottom:14px;display:none}
+  .banner.show{display:block}
+  .banner.err{background:rgba(217,83,79,.1);color:var(--bad);border:1px solid rgba(217,83,79,.25)}
+  .banner.ok{background:rgba(61,189,125,.1);color:var(--ok);border:1px solid rgba(61,189,125,.25)}
+
+  .panel{background:var(--card);border-radius:13px;padding:15px 17px;margin-bottom:16px}
+  .panel-h{display:flex;align-items:center;gap:9px;margin-bottom:12px;font-size:14px;font-weight:600}
+  .panel-h .pill{margin-left:auto}
+  .row{display:flex;align-items:center;gap:10px;margin-bottom:9px;flex-wrap:wrap}
+  .row label{width:88px;flex:none;font-size:13px;color:var(--muted)}
+  .row input{flex:1;min-width:180px;background:var(--bg);border:1px solid var(--line);
+    color:var(--text);border-radius:8px;padding:7px 11px;font-size:13px;font-family:inherit;outline:none}
+  .row input:focus{border-color:var(--accent)}
+  .row input::placeholder{color:var(--muted);opacity:.7}
+  .mini{padding:6px 12px;font-size:12.5px;border-radius:7px;flex:none}
+  .row-op{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .tip{font-size:12.5px;color:var(--muted)}
+  .svc-list{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+  .svc{font-size:12px;padding:4px 10px;border-radius:7px;background:var(--bg);
+    border:1px solid var(--line);cursor:pointer;font-family:ui-monospace,monospace}
+  .svc:hover{border-color:var(--accent);color:var(--accent)}
+  details{background:var(--card);border-radius:11px;padding:12px 15px;margin-top:16px}  summary{cursor:pointer;font-size:13px;color:var(--muted);outline:none}
+  pre{font-size:11.5px;line-height:1.5;overflow:auto;max-height:340px;margin:10px 0 0;
+    color:var(--muted);white-space:pre-wrap;word-break:break-all}
+  .empty{text-align:center;color:var(--muted);padding:44px 20px;font-size:14px}
+  .spin{display:inline-block;width:11px;height:11px;border:2px solid var(--line);
+    border-top-color:var(--accent);border-radius:50%;animation:r .7s linear infinite;vertical-align:-1px}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>小米云桥接 · 管理面板</h1>
+  <span id="state">加载中…</span>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="banner"></div>
+
+  <div class="stats">
+    <div class="stat"><label>登录状态</label><b id="s-login">—</b></div>
+    <div class="stat"><label>账号</label><b id="s-user">—</b></div>
+    <div class="stat"><label>设备数</label><b id="s-dev">—</b></div>
+    <div class="stat"><label>会话时长</label><b id="s-age">—</b></div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" data-act="sync">立即同步</button>
+    <button data-act="locate">强制定位</button>
+    <button data-act="relogin">重新登录</button>
+    <button data-act="notify">测试推送</button>
+    <button data-act="reload">刷新状态</button>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h">
+      <span>掉线推送 · Home Assistant App</span>
+      <span class="pill" id="n-badge">读取中…</span>
+    </div>
+    <div class="row">
+      <label>HA 地址</label>
+      <input id="n-url" placeholder="http://192.168.1.100:8123" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="row">
+      <label>长期令牌</label>
+      <input id="n-token" type="password" placeholder="HA 头像 → 安全 → 长期访问令牌（留空=不改）" autocomplete="new-password">
+    </div>
+    <div class="row">
+      <label>服务名</label>
+      <input id="n-svc" placeholder="mobile_app_xxx" autocomplete="off" spellcheck="false">
+      <button class="mini" id="n-probe">探测服务</button>
+    </div>
+    <div class="row-op">
+      <button class="primary" id="n-save">保存并测试</button>
+      <span class="tip" id="n-tip">填好后点保存，会给手机发一条测试通知</span>
+    </div>
+    <div class="svc-list" id="n-list"></div>
+  </div>
+
+  <div id="devices"><div class="empty">还没有数据，点「立即同步」拉一次</div></div>
+
+  <details>
+    <summary>原始 JSON（调试用）</summary>
+    <pre id="raw">—</pre>
+  </details>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+var $ = function(id){ return document.getElementById(id); };
+var dot = $("dot"), stateEl = $("state"), banner = $("banner");
+var devicesEl = $("devices"), rawEl = $("raw");
+var lastDevices = [];
+
+function setDot(cls, text){
+  dot.className = "dot " + cls;
+  stateEl.textContent = text;
+}
+
+function say(msg, kind){
+  banner.className = "banner show " + (kind || "ok");
+  banner.textContent = msg;
+  if (kind !== "err") {
+    clearTimeout(say._t);
+    say._t = setTimeout(function(){ banner.className = "banner"; }, 4200);
+  }
+}
+
+function fmtAge(sec){
+  if (sec === null || sec === undefined || sec < 0) return "—";
+  if (sec < 60) return sec + " 秒";
+  var m = Math.floor(sec / 60);
+  if (m < 60) return m + " 分钟";
+  var h = Math.floor(m / 60);
+  if (h < 24) return h + " 小时 " + (m % 60) + " 分";
+  return Math.floor(h / 24) + " 天 " + (h % 24) + " 小时";
+}
+
+function fmtTime(ts){
+  if (!ts) return "—";
+  var d = new Date(ts);
+  var now = new Date();
+  var p = function(n){ return String(n).padStart(2, "0"); };
+  var hm = p(d.getHours()) + ":" + p(d.getMinutes());
+  if (d.toDateString() === now.toDateString()) return "今天 " + hm;
+  return (d.getMonth() + 1) + "-" + p(d.getDate()) + " " + hm;
+}
+
+function api(path, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  return fetch(path, opts).then(function(r){
+    return r.text().then(function(t){
+      var j;
+      try { j = t ? JSON.parse(t) : {}; } catch (e) { j = { _raw: t }; }
+      if (!r.ok) { j._http = r.status; }
+      return j;
+    });
+  });
+}
+
+function busy(on){
+  document.querySelectorAll("button[data-act]").forEach(function(b){ b.disabled = on; });
+}
+
+// ── 状态 ──────────────────────────────────────────────
+function loadStatus(){
+  return api("/status").then(function(s){
+    $("s-user").textContent = s.username || "—";
+    $("s-age").textContent = fmtAge(s.session_age);
+    $("s-dev").textContent = (s.device_count === undefined ? "—" : s.device_count);
+
+    if (s.login_in_progress) {
+      $("s-login").innerHTML = '<span class="spin"></span> 登录中';
+      setDot("wait", "正在登录…");
+    } else if (s.logged_in) {
+      $("s-login").textContent = "已登录";
+      setDot("on", "运行正常");
+    } else {
+      $("s-login").textContent = "未登录";
+      setDot("bad", s.last_error ? "需要处理" : "未登录");
+      if (s.last_error) say(s.last_error, "err");
+    }
+    return s;
+  }).catch(function(e){
+    setDot("bad", "连不上后端");
+    say("连不上后端：" + e.message, "err");
+  });
+}
+
+// ── 设备渲染 ──────────────────────────────────────────
+function renderDevices(list){
+  lastDevices = list || [];
+  if (!lastDevices.length){
+    devicesEl.innerHTML = '<div class="empty">账号下没有设备</div>';
+    return;
+  }
+  devicesEl.innerHTML = "";
+  lastDevices.forEach(function(d){
+    var online = !!d.online;
+    var batt = (d.battery === undefined || d.battery === null) ? null : d.battery;
+    var low = batt !== null && batt <= 20;
+
+    var el = document.createElement("div");
+    el.className = "dev " + (online ? "online" : "offline");
+
+    var name = d.deviceAliasName || d.name || d.model || d.deviceId || "未知设备";
+    var pills = '<span class="pill ' + (online ? "on" : "") + '">' + (online ? "在线" : "离线") + "</span>";
+    if (batt !== null) pills += '<span class="pill ' + (low ? "low" : "") + '">电量 ' + batt + "%</span>";
+    if (!d.is_fresh) pills += '<span class="pill">位置可能过时</span>';
+
+    var lat = d.latitude, lng = d.longitude;
+    var coord = (lat !== null && lat !== undefined && lng !== null && lng !== undefined)
+      ? lat.toFixed(6) + ", " + lng.toFixed(6) : "—";
+
+    el.innerHTML =
+      '<h3>' + esc(name) + pills + "</h3>" +
+      '<div class="addr">' + esc(d.address || "（没有地址信息）") + "</div>" +
+      '<div class="meta">' +
+        '<span>坐标 <span class="copy" data-copy="' + coord + '">' + coord + "</span></span>" +
+        (d.accuracy ? "<span>精度 " + Math.round(d.accuracy) + " 米</span>" : "") +
+        "<span>更新 " + fmtTime(d.ts) + "</span>" +
+      "</div>" +
+      '<div class="ops">' +
+        '<button data-ring="' + esc(d.deviceId || name) + '" data-action="start"' +
+          (online ? "" : " disabled") + ">响铃</button>" +
+        '<button data-ring="' + esc(d.deviceId || name) + '" data-action="stop">停铃</button>' +
+      "</div>";
+    devicesEl.appendChild(el);
+  });
+}
+
+function esc(s){
+  return String(s === undefined || s === null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// ── 操作 ──────────────────────────────────────────────
+function doSync(force){
+  busy(true);
+  setDot("wait", force ? "强制定位中…" : "同步中…");
+  return api("/sync", {
+    method: "POST",
+    body: JSON.stringify({ session_key: "", force_locate: !!force })
+  }).then(function(r){
+    busy(false);
+    if (r.code === 0){
+      renderDevices(r.devices);
+      $("s-dev").textContent = (r.devices || []).length;
+      rawEl.textContent = JSON.stringify(r, null, 2);
+      setDot("on", "运行正常");
+      say("同步完成，共 " + (r.devices || []).length + " 台设备");
+    } else {
+      setDot("bad", "同步失败");
+      say((r.message || "同步失败") + (r.reason ? "（" + r.reason + "）" : ""), "err");
+      rawEl.textContent = JSON.stringify(r, null, 2);
+    }
+    return r;
+  }).catch(function(e){
+    busy(false); setDot("bad", "请求出错"); say("同步失败：" + e.message, "err");
+  });
+}
+
+function doRing(device, action){
+  busy(true);
+  api("/ring", {
+    method: "POST",
+    body: JSON.stringify({ session_key: "", device: device, action: action })
+  }).then(function(r){
+    busy(false);
+    if (r.triggered){
+      say(action === "stop" ? "已停止响铃" : "响铃已触发，手机会响");
+    } else {
+      say((r.msg || "操作失败") + (r.code ? "（" + r.code + "）" : ""), "err");
+    }
+  }).catch(function(e){
+    busy(false); say("响铃失败：" + e.message, "err");
+  });
+}
+
+function doRelogin(){
+  busy(true);
+  setDot("wait", "清除会话并重新登录…");
+  api("/auth/reset", { method: "POST", body: "{}" }).then(function(){
+    return api("/auth/ensure", { method: "POST", body: JSON.stringify({}) });
+  }).then(function(r){
+    busy(false);
+    if (r.code === 0){
+      say("登录成功");
+      setTimeout(function(){ loadStatus().then(function(){ doSync(false); }); }, 800);
+    } else {
+      setDot("bad", "登录失败");
+      say((r.message || "登录失败") + (r.reason ? "（" + r.reason + "）" : ""), "err");
+    }
+  }).catch(function(e){
+    busy(false); setDot("bad", "登录请求出错"); say("登录失败：" + e.message, "err");
+  });
+}
+
+function doNotify(){
+  busy(true);
+  api("/notify/test", { method: "POST", body: "{}" }).then(function(r){
+    busy(false);
+    if (r.ok){
+      var ch = [];
+      if (r.ntfy) ch.push("ntfy");
+      if (r.ha) ch.push("HA");
+      say("测试推送已发出（" + (ch.join(" + ") || "无通道") + "），看看手机收到没有");
+    } else {
+      say("推送未发出：" + (r.reason || "未知原因"), "err");
+    }
+  }).catch(function(e){
+    busy(false); say("推送失败：" + e.message, "err");
+  });
+}
+
+// ── 推送配置 ──────────────────────────────────────────
+function loadNotifyCfg(){
+  return api("/notify/config").then(function(c){
+    if (!c || c._http) return;
+    $("n-url").value = c.ha_url || "";
+    $("n-svc").value = c.ha_service || "";
+    $("n-token").placeholder = c.ha_token_set
+      ? ("已保存：" + c.ha_token + "（留空 = 不改）")
+      : "HA 头像 → 安全 → 长期访问令牌";
+    var b = $("n-badge");
+    b.className = "pill " + (c.ready ? "on" : "");
+    b.textContent = c.ready ? "已配置" : "未配置";
+  }).catch(function(){});
+}
+
+function saveNotifyCfg(){
+  var body = {
+    ha_url: $("n-url").value.trim(),
+    ha_token: $("n-token").value.trim(),
+    ha_service: $("n-svc").value.trim()
+  };
+  if (!body.ha_url && !body.ha_token && !body.ha_service){
+    return say("三项都空着，没什么可保存的", "err");
+  }
+  setDot("wait", "保存推送配置…");
+  api("/notify/config", { method: "POST", body: JSON.stringify(body) }).then(function(r){
+    if (!r.ok) return say("保存失败", "err");
+    $("n-token").value = "";
+    loadNotifyCfg();
+    if (!r.ready){
+      setDot("on", "运行正常");
+      return say("已保存，但三项没填全，推送还不会走", "err");
+    }
+    $("n-tip").textContent = "配置已保存，正在发测试通知…";
+    return api("/notify/test", { method: "POST", body: "{}" }).then(function(t){
+      if (t.ok){
+        setDot("on", "运行正常");
+        say("推送已打通，手机上应该收到测试通知了");
+        $("n-tip").textContent = "已连接到 " + (t.ha || "HA");
+      } else {
+        setDot("bad", "推送失败");
+        say("配置存下了，但推送失败：" + (t.reason || "未知"), "err");
+        $("n-tip").textContent = t.reason || "";
+      }
+    });
+  }).catch(function(e){
+    setDot("bad", "保存出错");
+    say("保存失败：" + e.message, "err");
+  });
+}
+
+function probeServices(){
+  $("n-list").innerHTML = '<span class="tip">正在查…</span>';
+  api("/notify/services").then(function(r){
+    if (!r.ok){
+      $("n-list").innerHTML = "";
+      return say("查不到服务：" + (r.reason || "未知"), "err");
+    }
+    var list = r.services || [];
+    if (!list.length){
+      $("n-list").innerHTML = "";
+      return say("这台 HA 上没有任何 notify 服务——手机上的 HA App 还没登录过", "err");
+    }
+    $("n-list").innerHTML = "";
+    list.forEach(function(name){
+      var el = document.createElement("span");
+      el.className = "svc";
+      el.textContent = name;
+      el.onclick = function(){
+        $("n-svc").value = name.replace(/^notify\./, "");
+        say("已填入 " + name);
+      };
+      $("n-list").appendChild(el);
+    });
+    say("找到 " + list.length + " 个服务，点一下就能填进「服务名」");
+  }).catch(function(e){
+    $("n-list").innerHTML = "";
+    say("查询失败：" + e.message, "err");
+  });
+}
+
+// ── 事件 ──────────────────────────────────────────────
+document.addEventListener("click", function(e){
+  var t = e.target;
+
+  if (t.dataset && t.dataset.act){
+    var act = t.dataset.act;
+    if (act === "sync")   return doSync(false);
+    if (act === "locate") return doSync(true);
+    if (act === "relogin")return doRelogin();
+    if (act === "notify") return doNotify();
+    if (act === "reload") return loadStatus();
+  }
+
+  if (t.dataset && t.dataset.ring){
+    return doRing(t.dataset.ring, t.dataset.action || "start");
+  }
+
+  if (t.classList && t.classList.contains("copy")){
+    var v = t.dataset.copy || t.textContent;
+    navigator.clipboard && navigator.clipboard.writeText(v).then(function(){
+      say("已复制坐标 " + v);
+    }, function(){
+      say("复制失败，请手动选中", "err");
+    });
+  }
+});
+
+// ── 启动 ──────────────────────────────────────────────
+$("n-save").onclick = saveNotifyCfg;
+$("n-probe").onclick = probeServices;
+
+loadNotifyCfg();
+loadStatus().then(function(s){
+  if (s && s.logged_in) doSync(false);
+});
+setInterval(function(){ if (!document.hidden) loadStatus(); }, 30000);
+
+})();
+</script>
+</body>
+</html>

@@ -273,4 +273,4 @@ sudo docker compose up -d --build                     # 改代码后更新
 
 ## 10. 掉线推送
 
-见 [推送配置.md](推送配置.md)。一句话：后端在登录状态跳变时 POST 到自建 ntfy，手机装 ntfy App 订阅 topic 即可，已在 NAS 上实测通过（标题中文、正文中文、priority/tags 全部正确）。
+见 [推送配置.md](推送配置.md)。一句话：后端在登录状态跳变时调 HA 的 notify 服务，手机用 Home Assistant App 收通知（只走 HA，不接第三方通道）。前提是 HA 里已经注册过 mobile_app。

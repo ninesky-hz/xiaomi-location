@@ -24,7 +24,6 @@ devices[] 每项字段（与华为版对齐）：
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import math
@@ -34,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 # playwright 是可选依赖：只有「在容器里跑浏览器登录」时才需要。
@@ -106,11 +106,8 @@ _LAST_USERNAME = os.getenv("XIAOMI_USERNAME", "").strip()
 _LAST_PASSWORD = os.getenv("XIAOMI_PASSWORD", "")  # 容器内自愈重登用；也可运行时 POST /auth/ensure 注入
 HEAL_INTERVAL = int(os.getenv("HEAL_INTERVAL", str(30 * 60)))  # 自愈巡检间隔（秒），0 = 关闭
 
-# ---- 掉线推送（可选）------------------------------------------------------
-# NOTIFY_URL 填一个 ntfy 的 topic 地址就行，例：http://192.168.1.100:2586/xiaomi_alert
-# 本体是纯 HTTP POST：正文 = 消息内容，标题/优先级/标签走 header，所以任何 webhook 也能吃。
-# 留空 = 不推送。
-NOTIFY_URL = os.getenv("NOTIFY_URL", "").strip()
+# ---- 掉线推送（Home Assistant App）---------------------------------------
+# 只走 HA 的 notify 服务，不接第三方推送通道。
 NOTIFY_MIN_GAP = int(os.getenv("NOTIFY_MIN_GAP", str(30 * 60)))  # 同类告警去抖（秒）
 _NOTIFY_LAST: Dict[str, float] = {}
 
@@ -123,6 +120,48 @@ _NOTIFY_LAST: Dict[str, float] = {}
 HA_URL = os.getenv("HA_URL", "").strip().rstrip("/")
 HA_TOKEN = os.getenv("HA_TOKEN", "").strip()
 HA_NOTIFY_SERVICE = os.getenv("HA_NOTIFY_SERVICE", "").strip().lstrip("notify.")
+
+# 管理面板里改的推送配置落盘到这里（data 卷），优先级高于上面三个环境变量。
+# 这样临时换令牌不用改 .env 也不用重建容器。
+NOTIFY_CFG_FILE = DATA_DIR / "notify.json"
+_NOTIFY_CFG: Dict[str, str] = {
+    "ha_url": HA_URL,
+    "ha_token": HA_TOKEN,
+    "ha_service": HA_NOTIFY_SERVICE,
+}
+
+
+def _norm_cfg(key: str, value: Any) -> str:
+    v = str(value or "").strip()
+    if key == "ha_url":
+        return v.rstrip("/")
+    if key == "ha_service":
+        return v.lstrip("notify.")
+    return v
+
+
+def _load_notify_cfg() -> None:
+    """启动时把面板里存过的配置读回来，覆盖环境变量。"""
+    try:
+        data = json.loads(NOTIFY_CFG_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.warning("读推送配置失败（忽略，用环境变量）: %s", e)
+        return
+    for k in ("ha_url", "ha_token", "ha_service"):
+        v = _norm_cfg(k, data.get(k))
+        if v:
+            _NOTIFY_CFG[k] = v
+
+
+def _save_notify_cfg() -> None:
+    try:
+        NOTIFY_CFG_FILE.write_text(
+            json.dumps(_NOTIFY_CFG, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.warning("保存推送配置失败: %s", e)
 
 
 # ─────────────────────────── 状态 ───────────────────────────
@@ -220,15 +259,6 @@ async def _ensure_login() -> bool:
         SESS.login_in_progress = False
 
 
-def _rfc2047(text: str) -> str:
-    """ntfy 的 Title header 只认 ASCII，中文得走 RFC 2047 base64。"""
-    try:
-        text.encode("ascii")
-        return text
-    except UnicodeEncodeError:
-        return "=?UTF-8?B?" + base64.b64encode(text.encode("utf-8")).decode("ascii") + "?="
-
-
 def _post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str],
                timeout: float = 15.0) -> int:
     """同步 POST 一段 JSON，返回状态码。HTTPError 也要拿到码，不能当异常吞掉。"""
@@ -264,9 +294,12 @@ async def _notify_ha(title: str, message: str, priority: str) -> bool:
     HA 侧对应服务名一般形如 mobile_app_xiaomi_15，配 HA_NOTIFY_SERVICE 即可，
     不确定就用 GET /notify/services 让它自己列出来。
     """
-    if not (HA_URL and HA_TOKEN and HA_NOTIFY_SERVICE):
+    ha_url = _NOTIFY_CFG["ha_url"]
+    ha_token = _NOTIFY_CFG["ha_token"]
+    ha_service = _NOTIFY_CFG["ha_service"]
+    if not (ha_url and ha_token and ha_service):
         return False
-    url = f"{HA_URL}/api/services/notify/{HA_NOTIFY_SERVICE}"
+    url = f"{ha_url}/api/services/notify/{ha_service}"
     # App 侧要响，priority 得是 high；tag 让同一条告警在通知栏里覆盖而不是堆叠
     payload: Dict[str, Any] = {
         "title": title,
@@ -275,7 +308,7 @@ async def _notify_ha(title: str, message: str, priority: str) -> bool:
     }
     try:
         status = await asyncio.to_thread(
-            _post_json, url, payload, {"Authorization": f"Bearer {HA_TOKEN}"}
+            _post_json, url, payload, {"Authorization": f"Bearer {ha_token}"}
         )
         if status >= 400:
             # 401/404 基本都是 token 过期或服务名写错，把 URL 打出来方便排查
@@ -288,57 +321,16 @@ async def _notify_ha(title: str, message: str, priority: str) -> bool:
         return False
 
 
-async def _notify_ntfy(title: str, message: str, priority: str, tags: str) -> bool:
-    """推送到 ntfy。"""
-    if not NOTIFY_URL:
-        return False
-    # Content-Type 必须显式给 text/plain：urllib 默认发 application/x-www-form-urlencoded，
-    # ntfy 会把它当文件上传，手机上收到的是一句 "You received a file: attachment.txt"。
-    headers = {
-        "Title": _rfc2047(title),
-        "Priority": priority,
-        "Content-Type": "text/plain; charset=utf-8",
-    }
-    if tags:
-        headers["Tags"] = tags
-
-    def _send() -> int:
-        # 不复用 _http_request：那个会塞小米 cookie 和 Origin，推给第三方服务不合适
-        import urllib.error
-        import urllib.request
-
-        req = urllib.request.Request(
-            NOTIFY_URL, data=message.encode("utf-8"), headers=headers, method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
-                return resp.status
-        except urllib.error.HTTPError as e:  # type: ignore[attr-defined]
-            return e.code
-
-    try:
-        status = await asyncio.to_thread(_send)
-        if status >= 400:
-            _LOGGER.warning("ntfy 推送返回 %s", status)
-            return False
-        _LOGGER.info("已推送 ntfy 告警：%s", title)
-        return True
-    except Exception as e:  # noqa: BLE001
-        _LOGGER.warning("ntfy 推送失败（不影响主流程）: %s", e)
-        return False
-
-
 async def _notify(kind: str, title: str, message: str,
                   priority: str = "default", tags: str = "") -> None:
-    """推一条告警。HA App 和 ntfy 两边都配了就连着推，推送失败绝不影响定位主流程。"""
-    if not (NOTIFY_URL or (HA_URL and HA_TOKEN and HA_NOTIFY_SERVICE)):
+    """推一条告警到 HA App。推送失败绝不影响定位主流程。"""
+    if not all(_NOTIFY_CFG.values()):
         return
     now = time.time()
     if kind and now - _NOTIFY_LAST.get(kind, 0) < NOTIFY_MIN_GAP:
         return
     _NOTIFY_LAST[kind] = now
     await _notify_ha(title, message, priority)
-    await _notify_ntfy(title, message, priority, tags)
 
 
 async def _selfheal_loop() -> None:
@@ -421,15 +413,67 @@ async def _selfheal_loop() -> None:
         await asyncio.sleep(backoff)
 
 
+class NotifyCfgReq(BaseModel):
+    ha_url: str = ""
+    ha_token: str = ""
+    ha_service: str = ""
+
+
+def _mask_token(t: str) -> str:
+    if not t:
+        return ""
+    return (t[:6] + "…" + t[-4:]) if len(t) > 14 else "已设置"
+
+
+@app.get("/notify/config")
+async def notify_config_get() -> Dict[str, Any]:
+    """看当前推送配置。令牌只回打码后的样子，不回明文。"""
+    return {
+        "ha_url": _NOTIFY_CFG["ha_url"],
+        "ha_token": _mask_token(_NOTIFY_CFG["ha_token"]),
+        "ha_token_set": bool(_NOTIFY_CFG["ha_token"]),
+        "ha_service": _NOTIFY_CFG["ha_service"],
+        "min_gap": NOTIFY_MIN_GAP,
+        "ready": all(_NOTIFY_CFG.values()),
+        "saved_to": str(NOTIFY_CFG_FILE),
+    }
+
+
+@app.post("/notify/config")
+async def notify_config_set(req: NotifyCfgReq) -> Dict[str, Any]:
+    """保存推送配置并立即生效。某项传空串 = 保持原值不变。"""
+    changed = False
+    for key, val in (("ha_url", req.ha_url),
+                     ("ha_token", req.ha_token),
+                     ("ha_service", req.ha_service)):
+        v = _norm_cfg(key, val)
+        if v and v != _NOTIFY_CFG[key]:
+            _NOTIFY_CFG[key] = v
+            changed = True
+    if changed:
+        _save_notify_cfg()
+        _LOGGER.info("推送配置已更新：url=%s service=%s token=%s",
+                     _NOTIFY_CFG["ha_url"], _NOTIFY_CFG["ha_service"],
+                     _mask_token(_NOTIFY_CFG["ha_token"]))
+    return {
+        "ok": True,
+        "changed": changed,
+        "ha_url": _NOTIFY_CFG["ha_url"],
+        "ha_service": _NOTIFY_CFG["ha_service"],
+        "ha_token": _mask_token(_NOTIFY_CFG["ha_token"]),
+        "ready": all(_NOTIFY_CFG.values()),
+    }
+
+
 @app.get("/notify/services")
 async def notify_services() -> Dict[str, Any]:
     """列出 HA 里所有可用的 notify 服务，省得你猜服务名。"""
-    if not (HA_URL and HA_TOKEN):
-        return {"ok": False, "reason": "HA_URL / HA_TOKEN 没配"}
-    url = f"{HA_URL}/api/services"
+    if not (_NOTIFY_CFG["ha_url"] and _NOTIFY_CFG["ha_token"]):
+        return {"ok": False, "reason": "HA 地址或令牌没填"}
+    url = f"{_NOTIFY_CFG['ha_url']}/api/services"
     try:
         status, body = await asyncio.to_thread(
-            lambda: _ha_get(url, {"Authorization": f"Bearer {HA_TOKEN}"})
+            lambda: _ha_get(url, {"Authorization": f"Bearer {_NOTIFY_CFG['ha_token']}"})
         )
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "reason": f"连不上 HA：{e}"}
@@ -447,8 +491,8 @@ async def notify_services() -> Dict[str, Any]:
                 names.append(f"notify.{name}")
     return {
         "ok": True,
-        "ha_url": HA_URL,
-        "configured": HA_NOTIFY_SERVICE or None,
+        "ha_url": _NOTIFY_CFG["ha_url"] or None,
+        "configured": _NOTIFY_CFG["ha_service"] or None,
         "services": sorted(n for n in names if n != "notify.notify"),
     }
 
@@ -456,28 +500,30 @@ async def notify_services() -> Dict[str, Any]:
 @app.post("/notify/test")
 async def notify_test() -> Dict[str, Any]:
     """发一条测试推送，用来确认推送通道配对了。"""
-    ha_on = bool(HA_URL and HA_TOKEN and HA_NOTIFY_SERVICE)
-    ntfy_on = bool(NOTIFY_URL)
-    if not (ha_on or ntfy_on):
-        return {"ok": False, "reason": "HA 和 ntfy 都没配，推送是关的"}
+    if not all(_NOTIFY_CFG.values()):
+        return {"ok": False,
+                "reason": "推送没配：HA 地址、令牌、服务名三项都要填"}
     _NOTIFY_LAST.pop("test", None)
     title = "小米云桥接：测试推送"
     message = "收到这条说明推送通道打通了。以后定位失效时你会收到同样的通知。"
     await _notify("test", title, message, priority="high", tags="bell")
-    return {
-        "ok": True,
-        "ha": f"{HA_URL}/api/services/notify/{HA_NOTIFY_SERVICE}" if ha_on else None,
-        "ntfy": NOTIFY_URL or None,
-    }
+    return {"ok": True, "ha": f"{_NOTIFY_CFG['ha_url']}/api/services/notify/{_NOTIFY_CFG['ha_service']}"}
 
 
 @app.on_event("startup")
 async def _on_startup() -> None:
     global _LAST_USERNAME
+    _load_notify_cfg()
     _LOGGER.info(
         "启动：username=%s 有密码=%s 已载入cookie=%d heal=%ss",
         _LAST_USERNAME or SESS.username or "(空)", bool(_LAST_PASSWORD),
         len(SESS.cookies), HEAL_INTERVAL,
+    )
+    _LOGGER.info(
+        "推送：ha=%s service=%s token=%s",
+        _NOTIFY_CFG["ha_url"] or "(未配)",
+        _NOTIFY_CFG["ha_service"] or "(未配)",
+        _mask_token(_NOTIFY_CFG["ha_token"]) or "(未配)",
     )
     if SESS.username and not _LAST_USERNAME:
         _LAST_USERNAME = SESS.username
@@ -1217,6 +1263,23 @@ class ImportReq(BaseModel):
     cookies: Any = None
 
 
+_ADMIN_HTML = Path(__file__).resolve().parent / "admin.html"
+
+
+@app.get("/", response_class=HTMLResponse)
+async def admin_page() -> HTMLResponse:
+    """管理面板（单文件，不依赖模板引擎）。"""
+    try:
+        return HTMLResponse(_ADMIN_HTML.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return HTMLResponse(
+            "<h1>管理页面没随镜像打进去</h1>"
+            "<p>检查 Dockerfile 是否 COPY 了 admin.html。API 本身仍然可用："
+            '<a href="/docs">/docs</a></p>',
+            status_code=200,
+        )
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "version": app.version, "vendor": "xiaomi"}
@@ -1243,7 +1306,11 @@ async def auth_ensure(req: EnsureReq):
     if SESS.cookies and not SESS.expired():
         return {"code": 0, "message": "already_logged_in"}
 
-    if not req.username or not req.password:
+    # 没传账号密码就退回环境变量里的那对（无人值守模式）。
+    # 管理面板的「重新登录」按钮走这条，浏览器里不需要存密码。
+    user = req.username or _LAST_USERNAME
+    pwd = req.password or _LAST_PASSWORD
+    if not user or not pwd:
         return {"code": 990, "message": "缺少账号密码", "need_reauth": True, "reason": "NO_SESSION"}
 
     async with _lock:
@@ -1251,7 +1318,7 @@ async def auth_ensure(req: EnsureReq):
             return {"code": 990, "message": "登录进行中", "need_reauth": True, "reason": "LOGIN_IN_PROGRESS"}
         SESS.login_in_progress = True
         try:
-            await _do_login(req.username, req.password)
+            await _do_login(user, pwd)
             return {"code": 0, "message": "ok"}
         except Exception as e:  # noqa: BLE001
             SESS.last_error = str(e)

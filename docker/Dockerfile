@@ -26,6 +26,7 @@ COPY requirements-slim.txt /app/requirements-slim.txt
 RUN pip install --no-cache-dir -r /app/requirements-slim.txt
 
 COPY xiaomi_api_server.py /app/xiaomi_api_server.py
+COPY admin.html /app/admin.html
 
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]

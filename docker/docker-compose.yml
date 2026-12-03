@@ -37,15 +37,12 @@ services:
       XIAOMI_USERNAME: "${XIAOMI_USERNAME:-}"
       XIAOMI_PASSWORD: "${XIAOMI_PASSWORD:-}"
       API_KEY: "${API_KEY:-}"
-      # 掉线推送：填 ntfy 的 topic 完整地址即可。留空 = 不推送。
-      # 例：http://192.168.1.100:2586/xiaomi-alert-xxxxxxxx
-      NOTIFY_URL: "${NOTIFY_URL:-}"
       # 同类告警去抖（秒），默认 30 分钟
       NOTIFY_MIN_GAP: "${NOTIFY_MIN_GAP:-1800}"
       # 推送到 HA App。HA_URL 用宿主机 IP（bridge 网络里 127.0.0.1 不是 NAS）
       HA_URL: "${HA_URL:-http://192.168.1.100:8123}"
       HA_TOKEN: "${HA_TOKEN:-}"
-      # notify 后面那段，如 mobile_app_xiaomi_15；留空则只推 ntfy
+      # notify 后面那段，如 mobile_app_xiaomi_15（HA App 登录后在 /notify/services 里能看到）
       HA_NOTIFY_SERVICE: "${HA_NOTIFY_SERVICE:-}"
 
     volumes:
@@ -71,31 +68,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-  # ---- 掉线推送（可选，但默认一起起）-------------------------------------
-  # 手机装 ntfy App（Android: 应用商店/F-Droid，iOS: App Store），
-  # 服务器地址填 http://192.168.1.100:2586，订阅下面 .env 里的 NTFY_TOPIC。
-  # topic 名字本身就是密码（谁订阅谁就能收到），所以用随机串。
-  # 不想要就在 .env 里把 NOTIFY_URL 留空，这个容器留着也不影响。
-  ntfy:
-    image: ${NTFY_IMAGE:-m.daocloud.io/docker.io/binwiederhier/ntfy:v2.11.0}
-    container_name: xiaomi-ntfy
-    restart: unless-stopped
-    command: serve
-    ports:
-      - "${NTFY_PORT:-2586}:80"
-    environment:
-      TZ: Asia/Shanghai
-      NTFY_BASE_URL: "${NTFY_BASE_URL:-http://192.168.1.100:2586}"
-      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
-      NTFY_CACHE_DURATION: 24h
-      NTFY_ATTACHMENT_CACHE_DIR: /var/cache/ntfy/attachments
-      NTFY_BEHIND_PROXY: "false"
-      # 不要开 NTFY_AUTH_*：开了就得先建用户库，本地自用没必要
-    volumes:
-      - ./ntfy-cache:/var/cache/ntfy
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "2"

@@ -32,6 +32,7 @@ RUN pip install --no-cache-dir -r /app/requirements-slim.txt
 RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple "playwright==1.49.0"
 
 COPY xiaomi_api_server.py /app/xiaomi_api_server.py
+COPY admin.html /app/admin.html
 
 # headless 浏览器会被小米风控当场弹验证码，所以要能跑「有界面」的浏览器。
 # 容器里没有显示器，用 Xvfb 造一个虚拟屏幕，配合 HEADLESS=0。
