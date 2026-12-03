@@ -26,7 +26,33 @@ PORT="${BT_PORT:-18080}"
 
 echo "==> 检查环境"
 command -v docker >/dev/null || { echo "没装 docker：宝塔 → 软件商店 → Docker"; exit 1; }
-docker compose version >/dev/null 2>&1 || { echo "没有 docker compose 插件，宝塔里把 Docker 升级到最新"; exit 1; }
+
+# compose 有两种形态：v2 是 docker 的插件（docker compose），v1 是独立二进制（docker-compose）
+if docker compose version >/dev/null 2>&1; then
+  DC="docker compose"
+  echo "    compose: $($DC version --short 2>/dev/null || echo v2)"
+elif command -v docker-compose >/dev/null 2>&1; then
+  DC="docker-compose"
+  echo "    compose: $($DC --version 2>/dev/null)（v1，能用，但建议升到 v2）"
+else
+  cat <<'EOS'
+!!! 没有 compose，两种修法选一个：
+
+  # 方法 1：装官方插件（Debian/Ubuntu，最省事）
+  apt-get update && apt-get install -y docker-compose-plugin
+
+  # 方法 2：手动放二进制（apt 源里没有时）
+  mkdir -p /usr/local/lib/docker/cli-plugins
+  curl -SL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 \
+       -o /usr/local/lib/docker/cli-plugins/docker-compose
+  chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+  docker compose version     # 验证
+
+  装完再跑一次：bash tools/deploy-bt.sh
+EOS
+  exit 1
+fi
+
 docker ps >/dev/null 2>&1 || { echo "当前用户没权限跑 docker，试试 sudo bash $0"; exit 1; }
 
 echo "==> 端口 ${PORT} 占用检查"
@@ -70,7 +96,7 @@ if grep -qE '^XIAOMI_PASSWORD=$' .env && [ "${MODE}" = "browser" ]; then
 fi
 
 echo "==> 构建并启动（首次拉镜像，几分钟）"
-docker compose up -d --build
+${DC} up -d --build
 
 echo "==> 等健康检查"
 for i in $(seq 1 45); do
@@ -81,7 +107,7 @@ for i in $(seq 1 45); do
     break
   fi
   sleep 3
-  [ "$i" = "45" ] && { echo "!!! 135 秒还没起来，看日志：docker compose logs --tail=50 xiaomi-bridge"; exit 1; }
+  [ "$i" = "45" ] && { echo "!!! 135 秒还没起来，看日志：${DC} logs --tail=50 xiaomi-bridge"; exit 1; }
 done
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
