@@ -33,7 +33,14 @@ if docker compose version >/dev/null 2>&1; then
   echo "    compose: $($DC version --short 2>/dev/null || echo v2)"
 elif command -v docker-compose >/dev/null 2>&1; then
   DC="docker-compose"
-  echo "    compose: $($DC --version 2>/dev/null)（v1，能用，但建议升到 v2）"
+  # 这个二进制可能是 v1，也可能是 v2 的独立形态（apt 装的 docker-compose-plugin
+  # 有时就放成 /usr/bin/docker-compose，于是 docker compose 子命令反而不认）
+  _v=$($DC version --short 2>/dev/null || $DC --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  case "$_v" in
+    1.*) echo "    compose: v${_v}（v1，能用，建议升 v2）" ;;
+    "")  echo "    compose: docker-compose（版本未知）" ;;
+    *)   echo "    compose: v${_v}（独立二进制形态，正常）" ;;
+  esac
 else
   cat <<'EOS'
 !!! 没有 compose，两种修法选一个：
@@ -63,9 +70,11 @@ if ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
 fi
 
 echo "==> 部署到 ${TARGET}（模式：${MODE}）"
-mkdir -p "${TARGET}"
-rsync -a --delete --exclude 'data' --exclude '.git' --exclude '__pycache__' \
-      "${SRC}/docker/" "${TARGET}/docker/"
+mkdir -p "${TARGET}/docker"
+# 不用 rsync —— 精简 Debian 往往没装。逐个复制文件即可：
+# 只取 docker/ 下的一层文件，data/ 与 .env 一律不碰（前者是线上 cookie，后者是你改过的配置）
+find "${SRC}/docker" -maxdepth 1 -type f ! -name '.env' \
+     -exec cp -f {} "${TARGET}/docker/" \;
 
 cd "${TARGET}/docker"
 if [ ! -f .env ]; then
