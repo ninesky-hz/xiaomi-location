@@ -89,8 +89,8 @@ python tools/test_live.py         # 在线：直接驱动后端代码里的网�
 
 ```
 [1] GET 设备列表        code=0 result=ok   解析出 2 台
-    - phone        batt=68  online=True   wgs84=30.275376,119.937753  浙江省杭州市余杭区…禹航商城
-    - mi_earphones batt=0   online=False  wgs84=30.276415,119.937680  浙江省杭州市余杭区…986号
+    - phone        batt=68  online=True   wgs84=30.275376,119.937753  浙江省杭州市
+    - mi_earphones batt=0   online=False  wgs84=30.276415,119.937680  浙江省杭州市
 [2] GET 触发定位 syncMode=2   code=0 isLocating=True
 [3] POST 停铃 commandType=7   code=0 desc=成功
 全链路通过：网络层 / 解析层 / POST 鉴权都对。
