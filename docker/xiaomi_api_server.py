@@ -250,6 +250,19 @@ async def _ensure_login() -> bool:
         SESS.reason = ""
         return True
     except Exception as e:  # noqa: BLE001
+        # 「页面正在跳转」这类是瞬时竞态，不是凭据问题。立刻重试一次，
+        # 否则要白等一个 HEAL_INTERVAL（默认 30 分钟）才轮到下一轮。
+        _msg = str(e)
+        if "Execution context was destroyed" in _msg or "navigated" in _msg:
+            _LOGGER.warning("登录被打断（%s），2 秒后重试一次", _msg[:70])
+            try:
+                await asyncio.sleep(2)
+                await _do_login(SESS.username or _LAST_USERNAME, _LAST_PASSWORD)
+                SESS.need_reauth = False
+                SESS.reason = ""
+                return True
+            except Exception as e2:  # noqa: BLE001
+                e = e2
         SESS.need_reauth = True
         SESS.reason = "LOGIN_FAILED"
         SESS.last_error = str(e)
@@ -584,14 +597,27 @@ async def _do_login(username: str, password: str) -> None:
         # 然后在取 serviceToken 时炸「登录后没拿到 serviceToken」。
         _deadline = time.time() + 20
         while time.time() < _deadline:
-            if "account.xiaomi.com" in page.url:
-                break
-            if await page.query_selector('input[type="password"]'):
-                break
+            try:
+                if "account.xiaomi.com" in page.url:
+                    break
+                if await page.query_selector('input[type="password"]'):
+                    break
+            except Exception:  # noqa: BLE001
+                # i.mi.com → account.xiaomi.com 是整页跳转，跳转窗口内 query_selector
+                # 会抛 "Execution context was destroyed"。这不是错误，等下一轮再看。
+                pass
             await page.wait_for_timeout(500)
         _LOGGER.info("登录页 URL=%s", page.url[:110])
 
-        has_pwd = await page.query_selector('input[type="password"]') is not None
+        try:
+            has_pwd = await page.query_selector('input[type="password"]') is not None
+        except Exception:  # noqa: BLE001
+            # 仍在跳转中：等它落定再看一次，落不定就按 URL 判断
+            try:
+                await page.wait_for_load_state("domcontentloaded", timeout=15000)
+            except Exception:  # noqa: BLE001
+                pass
+            has_pwd = "account.xiaomi.com" in page.url
         if not has_pwd and "account.xiaomi.com" not in page.url:
             _LOGGER.info("已有登录态，跳过表单")
         else:
