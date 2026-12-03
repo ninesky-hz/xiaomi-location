@@ -1,20 +1,32 @@
 #!/usr/bin/env bash
 # 在宝塔面板所在的 Linux 机器上部署小米云桥接。
 #
-#   bash deploy-bt.sh                    # 部署到当前目录 ./xiaomi-location
-#   bash deploy-bt.sh /www/wwwroot/xiaomi
+#   bash deploy-bt.sh                        # 轻量模式（180M 镜像，不要浏览器，等 cookie 注入）
+#   bash deploy-bt.sh --browser              # 自带浏览器模式（1.8G，容器内自动登录）
+#   bash deploy-bt.sh /www/wwwroot/xiaomi    # 指定目录
+#   BT_PORT=18081 bash deploy-bt.sh          # 指定端口
 #
 # 前提：宝塔「软件商店 → Docker」已装好（docker + docker compose 可用）。
-# 这个脚本不碰宝塔自己的配置，只起两个容器，端口冲突与否自己核对。
+# 这个脚本不碰宝塔自己的配置，只起一个容器。
 set -euo pipefail
 
-TARGET="${1:-/www/wwwroot/xiaomi-location}"
+MODE="slim"
+TARGET=""
+for a in "$@"; do
+  case "$a" in
+    --browser) MODE="browser" ;;
+    -*) echo "不认识的参数：$a"; exit 1 ;;
+    *) TARGET="$a" ;;
+  esac
+done
+
+TARGET="${TARGET:-/www/wwwroot/xiaomi-location}"
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${BT_PORT:-18080}"
 
 echo "==> 检查环境"
 command -v docker >/dev/null || { echo "没装 docker：宝塔 → 软件商店 → Docker"; exit 1; }
-docker compose version >/dev/null 2>&1 || { echo "没有 docker compose 插件，宝塔里升级 Docker 到最新"; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "没有 docker compose 插件，宝塔里把 Docker 升级到最新"; exit 1; }
 docker ps >/dev/null 2>&1 || { echo "当前用户没权限跑 docker，试试 sudo bash $0"; exit 1; }
 
 echo "==> 端口 ${PORT} 占用检查"
@@ -24,7 +36,7 @@ if ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
   exit 1
 fi
 
-echo "==> 部署到 ${TARGET}"
+echo "==> 部署到 ${TARGET}（模式：${MODE}）"
 mkdir -p "${TARGET}"
 rsync -a --delete --exclude 'data' --exclude '.git' --exclude '__pycache__' \
       "${SRC}/docker/" "${TARGET}/docker/"
@@ -33,14 +45,31 @@ cd "${TARGET}/docker"
 if [ ! -f .env ]; then
   cp .env.example .env
   chmod 600 .env
-  echo "==> 已生成 .env，务必改这三项再继续："
-  echo "    HOST_PORT=${PORT}（脚本已自动写好）"
-  echo "    XIAOMI_USERNAME / XIAOMI_PASSWORD"
-  echo "    DOCKERFILE=Dockerfile.browser（要它自己登录就必须用这个）"
-  sed -i "s/^HOST_PORT=.*/HOST_PORT=${PORT}/" .env
 fi
 
-echo "==> 构建并启动（首次约 2-5 分钟，要拉 playwright 镜像）"
+sed -i "s|^HOST_PORT=.*|HOST_PORT=${PORT}|" .env
+
+# 老版本 .env 里可能没有这三行，sed 会静默什么都不做 —— 补上再改
+for k in DOCKERFILE BASE_IMAGE HEADLESS; do
+  grep -q "^${k}=" .env || echo "${k}=" >> .env
+done
+
+if [ "${MODE}" = "browser" ]; then
+  sed -i "s|^DOCKERFILE=.*|DOCKERFILE=Dockerfile.browser|" .env
+  sed -i "s|^BASE_IMAGE=.*|BASE_IMAGE=m.daocloud.io/mcr.microsoft.com/playwright/python:v1.49.0-jammy|" .env
+  sed -i "s|^HEADLESS=.*|HEADLESS=0|" .env
+else
+  sed -i "s|^DOCKERFILE=.*|DOCKERFILE=Dockerfile|" .env
+  sed -i "s|^HEADLESS=.*|HEADLESS=1|" .env
+fi
+
+# 没填账号密码时提醒（只有 browser 模式需要）
+if grep -qE '^XIAOMI_PASSWORD=$' .env && [ "${MODE}" = "browser" ]; then
+  echo "!!! .env 里 XIAOMI_PASSWORD 还是空的，容器起来也登不进去"
+  echo "    编辑 ${TARGET}/docker/.env 填上 XIAOMI_USERNAME / XIAOMI_PASSWORD"
+fi
+
+echo "==> 构建并启动（首次拉镜像，几分钟）"
 docker compose up -d --build
 
 echo "==> 等健康检查"
@@ -55,9 +84,20 @@ for i in $(seq 1 45); do
   [ "$i" = "45" ] && { echo "!!! 135 秒还没起来，看日志：docker compose logs --tail=50 xiaomi-bridge"; exit 1; }
 done
 
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo
 echo "==> 宝塔侧还要做两件事："
-echo "  1. 安全 → 放行 ${PORT} 端口（只给局域网用的话可以不放行）"
+echo "  1. 安全 → 放行 ${PORT} 端口（只给局域网用可以不放行）"
 echo "  2. 想要域名：网站 → 添加站点 → 反向代理 → http://127.0.0.1:${PORT}"
 echo
-echo "==> HA 里填：base_url = http://<这台机器的IP>:${PORT}"
+echo "==> 管理面板：http://${IP:-<本机IP>}:${PORT}/"
+if [ "${MODE}" = "browser" ]; then
+  echo "==> 容器会自己登录，稍等一两分钟看 /status 的 logged_in"
+else
+  echo "==> 这个模式没有浏览器，现在需要喂 cookie："
+  echo "    在能开浏览器的电脑上执行："
+  echo "      python tools/export_cookies.py --push http://${IP:-<本机IP>}:${PORT}"
+fi
+echo
+echo "==> HA 里的「桥接服务地址」填：http://${IP:-<本机IP>}:${PORT}"
+echo "    注意：如果 HA 和桥接不在同一台机器，HA_URL 不能写 127.0.0.1"
