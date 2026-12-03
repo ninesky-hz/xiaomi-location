@@ -64,9 +64,20 @@ docker ps >/dev/null 2>&1 || { echo "当前用户没权限跑 docker，试试 su
 
 echo "==> 端口 ${PORT} 占用检查"
 if ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
-  echo "!!! ${PORT} 已被占用，换个端口：BT_PORT=18081 bash $0"
-  ss -ltnp 2>/dev/null | grep ":${PORT} " || true
-  exit 1
+  # 自己上一次起的容器在占 —— 重建场景，停掉再继续，不算冲突
+  if docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -q "xiaomi-bridge.*:${PORT}->"; then
+    echo "    ${PORT} 被本项目旧容器占用，先停掉再重建"
+    if [ -f "${TARGET}/docker/docker-compose.yml" ]; then
+      ( cd "${TARGET}/docker" && ${DC} down ) || docker rm -f xiaomi-bridge || true
+    else
+      docker rm -f xiaomi-bridge || true
+    fi
+    sleep 2
+  else
+    echo "!!! ${PORT} 被别的程序占用，换个端口：BT_PORT=18081 bash $0"
+    ss -ltnp 2>/dev/null | grep ":${PORT} " || true
+    exit 1
+  fi
 fi
 
 echo "==> 部署到 ${TARGET}（模式：${MODE}）"
