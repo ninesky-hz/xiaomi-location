@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "小米云服务配置",
-        "description": "请配置小米云服务连接信息\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "请配置小米云服务连接信息\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
-          "service_base_url": "Playwright服务地址",
+          "service_base_url": "桥接服务地址",
           "username": "小米账号",
           "password": "小米密码",
           "amap_api_key": "高德API密钥",
@@ -14,7 +14,7 @@
       },
       "init": {
         "title": "小米云服务选项",
-        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
           "username": "小米账号",
           "password": "小米密码",
@@ -29,10 +29,10 @@
       }
     },
     "error": {
-      "cannot_connect": "无法连接到Playwright服务，请检查服务地址和网络连接",
+      "cannot_connect": "无法连接到桥接服务，请检查服务地址和网络连接",
       "invalid_auth": "认证失败，请检查用户名和密码",
-      "base_url_required": "Playwright服务地址不能为空",
-      "invalid_url": "Playwright服务地址格式不正确，必须以 http:// 或 https:// 开头",
+      "base_url_required": "桥接服务地址不能为空",
+      "invalid_url": "桥接服务地址格式不正确，必须以 http:// 或 https:// 开头",
       "username_required": "小米账号不能为空",
       "password_required": "小米密码不能为空",
       "unknown": "未知错误"
@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "小米云服务选项",
-        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "配置获取定位的时间间隔和高德API\n\n如果您需要配置方面的帮助，请查看此处：\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
           "username": "小米账号",
           "password": "小米密码",

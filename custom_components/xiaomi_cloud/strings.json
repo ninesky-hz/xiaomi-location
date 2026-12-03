@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Xiaomi Cloud Service Configuration",
-        "description": "Please configure the Xiaomi Cloud service connection.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "Please configure the Xiaomi Cloud service connection.\n\nFor configuration help, please visit:\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
-          "service_base_url": "Playwright Service URL",
+          "service_base_url": "Bridge service URL",
           "username": "Xiaomi Account",
           "password": "Xiaomi Password",
           "amap_api_key": "Amap API Key",
@@ -14,7 +14,7 @@
       },
       "init": {
         "title": "Xiaomi Cloud Service Options",
-        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
           "username": "Xiaomi Account",
           "password": "Xiaomi Password",
@@ -29,10 +29,10 @@
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect to Playwright service. Please check the service URL and network connection.",
+      "cannot_connect": "Cannot connect to bridge service. Please check the service URL and network connection.",
       "invalid_auth": "Authentication failed. Please check your username and password.",
-      "base_url_required": "Playwright service URL cannot be empty.",
-      "invalid_url": "Invalid Playwright service URL format. Must start with http:// or https://.",
+      "base_url_required": "bridge service URL cannot be empty.",
+      "invalid_url": "Invalid bridge service URL format. Must start with http:// or https://.",
       "username_required": "Xiaomi account cannot be empty.",
       "password_required": "Xiaomi password cannot be empty.",
       "unknown": "Unknown error"
@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "Xiaomi Cloud Service Options",
-        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/MagicStarTrace/xiaomi_cloud",
+        "description": "Configure location update interval and Amap API.\n\nFor configuration help, please visit:\nhttps://github.com/ninesky-hz/xiaomi-location",
         "data": {
           "username": "Xiaomi Account",
           "password": "Xiaomi Password",
