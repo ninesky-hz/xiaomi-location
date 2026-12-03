@@ -272,6 +272,23 @@ async def _ensure_login() -> bool:
         SESS.login_in_progress = False
 
 
+def _ssl_ctx():
+    """给 HA 的 HTTPS 请求用的 SSL 上下文。
+
+    HA 常年在 8123 上挂自签证书（连局域网访问也是 https），而本镜像里没有它的 CA，
+    默认校验必然 CERTIFICATE_VERIFY_FAILED。这里放宽校验——请求目标是局域网内的自家 HA，
+    不是公网，风险可控。要严格校验就设 HA_VERIFY_TLS=1。
+    """
+    import ssl
+
+    if os.getenv("HA_VERIFY_TLS", "").strip() in ("1", "true", "yes"):
+        return ssl.create_default_context()
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 def _post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str],
                timeout: float = 15.0) -> int:
     """同步 POST 一段 JSON，返回状态码。HTTPError 也要拿到码，不能当异常吞掉。"""
@@ -281,8 +298,11 @@ def _post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str],
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     hdrs = {"Content-Type": "application/json; charset=utf-8", **headers}
     req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
+    kw = {"timeout": timeout}
+    if url.lower().startswith("https://"):
+        kw["context"] = _ssl_ctx()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, **kw) as resp:  # noqa: S310
             return resp.status
     except urllib.error.HTTPError as e:  # type: ignore[attr-defined]
         return e.code
@@ -294,8 +314,11 @@ def _ha_get(url: str, headers: Dict[str, str], timeout: float = 10.0) -> tuple[i
     import urllib.request
 
     req = urllib.request.Request(url, headers=headers, method="GET")
+    kw = {"timeout": timeout}
+    if url.lower().startswith("https://"):
+        kw["context"] = _ssl_ctx()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, **kw) as resp:  # noqa: S310
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:  # type: ignore[attr-defined]
         return e.code, e.read().decode("utf-8", "replace")
@@ -464,6 +487,26 @@ async def notify_config_set(req: NotifyCfgReq) -> Dict[str, Any]:
             _NOTIFY_CFG[key] = v
             changed = True
     if changed:
+        # HA 常年在 8123 上挂自签证书，连局域网访问也是 https，
+        # 而浏览器地址栏里用户看到/记住的往往是 http://。这里探一次：
+        # http 打不通就试 https，能通就自动升级，省得用户来回改。
+        _u = _NOTIFY_CFG["ha_url"]
+        if _u.startswith("http://"):
+            _https = "https://" + _u[len("http://"):]
+            _ok_http = False
+            try:
+                _c, _ = _ha_get(_u + "/api/", {}, timeout=4)
+                _ok_http = _c in (200, 401, 403)
+            except Exception:  # noqa: BLE001
+                _ok_http = False
+            if not _ok_http:
+                try:
+                    _c2, _ = _ha_get(_https + "/api/", {}, timeout=4)
+                    if _c2 in (200, 401, 403):
+                        _NOTIFY_CFG["ha_url"] = _https
+                        _LOGGER.info("HA 只认 HTTPS，地址已从 %s 升级为 %s", _u, _https)
+                except Exception:  # noqa: BLE001
+                    pass
         _save_notify_cfg()
         _LOGGER.info("推送配置已更新：url=%s service=%s token=%s",
                      _NOTIFY_CFG["ha_url"], _NOTIFY_CFG["ha_service"],
@@ -1342,16 +1385,17 @@ async def auth_ensure(req: EnsureReq):
     async with _lock:
         if SESS.login_in_progress:
             return {"code": 990, "message": "登录进行中", "need_reauth": True, "reason": "LOGIN_IN_PROGRESS"}
-        SESS.login_in_progress = True
-        try:
-            await _do_login(user, pwd)
-            return {"code": 0, "message": "ok"}
-        except Exception as e:  # noqa: BLE001
-            SESS.last_error = str(e)
-            _LOGGER.error("登录失败: %s", e)
-            return {"code": 990, "message": str(e), "need_reauth": True, "reason": "AUTH_EXPIRED"}
-        finally:
-            SESS.login_in_progress = False
+        # 关键：不在这里等浏览器登录。
+        # 一轮 Playwright 要 60–120 秒，而 HA 的 config_flow 只等 5 秒，
+        # 同步 await 必然超时，表现就是「添加集成一直转圈、最后没设备」。
+        # 改成起后台任务，立刻把「正在登录」告诉调用方，由 /status 汇报结果。
+        asyncio.create_task(_ensure_login())
+        return {
+            "code": 990,
+            "message": "已开始登录，通常 1–2 分钟，稍后刷新即可",
+            "need_reauth": True,
+            "reason": "LOGIN_IN_PROGRESS",
+        }
 
 
 @app.post("/sync")
